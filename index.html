@@ -27,6 +27,7 @@
   <nav class="nav" id="mainNav">
     <button class="active" data-page="overview"><span class="ico">▦</span>Overview</button>
     <button data-page="holdings"><span class="ico">◫</span>Holdings</button>
+    <button data-page="market"><span class="ico">⌁</span>Market Prices</button>
     <button data-page="transactions"><span class="ico">⇄</span>Transactions</button>
     <button data-page="dividends"><span class="ico">◉</span>Dividends</button>
     <button data-page="analytics"><span class="ico">⌁</span>Analytics</button>
@@ -63,7 +64,7 @@ const dateISO=d=>{if(!d)return new Date().toISOString().slice(0,10);let x=new Da
 const prettyDate=d=>d?new Date(d+'T12:00:00').toLocaleDateString('en-SG',{day:'2-digit',month:'short',year:'numeric'}):'—';
 const today=()=>localDayKey();
 const defaultState={version:10,settings:{
- baseCurrency:'SGD',autoRefresh:true,dailyRefreshHour:7,refreshMinutes:1440,fxCacheHours:24,
+ baseCurrency:'SGD',autoRefresh:true,dailyRefreshHour:7,refreshMinutes:1440,fxCacheHours:24,marketPriceIntervalMinutes:15,
  lastFxErrors:[],lastAutoRefreshDay:'',
  },assets:[],transactions:[],quotes:{},priceHistory:{},fx:{},historicalFx:{},dividendEvents:[],snapshots:[],lastQuoteSync:null,lastFxSync:null,lastDividendSync:null,lastRefresh:null};
 let storageMode='localStorage',storageIssue='',providerRequestQueue=Promise.resolve(),marketRefreshInFlight=false;
@@ -117,7 +118,7 @@ function probeStorage(){try{const k=STORE+'_probe';localStorage.setItem(k,'1');l
 function storageHealth(){const ok=probeStorage();return {ok,mode:storageMode,issue:storageIssue}}
 function save(){const payload=JSON.stringify(state);try{localStorage.setItem(STORE,payload);storageMode='localStorage';storageIssue='';return true}catch(e){try{sessionStorage.setItem(STORE,payload);storageMode='sessionStorage';storageIssue=e.message||'Local storage unavailable';return true}catch(se){storageMode='memory';storageIssue=(e.message||'Local storage unavailable')+'; '+(se.message||'Session storage unavailable');notify('Browser storage is unavailable. Export a JSON backup before closing this tab.','error');return false}}}
 function notify(msg,type='ok'){const t=document.getElementById('toast');t.textContent=msg;t.style.background=type==='error'?'#8a303c':'#14213a';t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),3100)}
-function navTo(p){page=p;document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));document.getElementById('crumbName').textContent=({overview:'Overview',holdings:'Holdings',transactions:'Transactions',dividends:'Dividends',analytics:'Analytics',settings:'Settings & Data'})[p];render()}
+function navTo(p){page=p;if(p==='market'){startMarketPriceTimer();setTimeout(()=>refreshMarketPrices(true),0)}document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));document.getElementById('crumbName').textContent=({overview:'Overview',holdings:'Holdings',market:'Market Prices',transactions:'Transactions',dividends:'Dividends',analytics:'Analytics',settings:'Settings & Data'})[p];render()}
 // Delegate navigation for every sidebar group, including the separate Management menu.
 document.addEventListener('click',e=>{const b=e.target.closest('button[data-page]');if(b)navTo(b.dataset.page)});
 document.getElementById('baseCurrencyTop').value=state.settings.baseCurrency;
@@ -294,6 +295,31 @@ function renderHoldings(){
  }).join('');
  return `${currentPageHead('Portfolio composition','Holdings','Each security is displayed in its own trading currency. Only portfolio-wide totals are converted to '+cur+'.',`<button class="btn" id="priceImport">⇧ Import Yahoo CSV</button><button class="btn" id="priceExport">⇩ Export price history</button><button class="btn" id="holdImport">⇧ Import transactions</button><button class="btn primary" id="holdAdd">＋ Add transaction</button>`)}${sourceStatus()}<div class="cards">${metric('Market value',fmt(p.holdingsBase,cur),`Aggregate across currencies · ${cur}`,'◫')}${metric('Open positions',String(p.positions.length),'After FIFO lot matching','▤')}${metric('Cost basis',fmt(p.costBase,cur),'Aggregate historical cost · '+cur,'⌁')}${metric('Unrealised P&L',p.unrealizedBase===null?'—':fmt(p.unrealizedBase,cur),`Aggregate return on open cost: ${pnlPctHtml(p.unrealizedReturnPct)}`,'⌁',p.unrealizedBase===null?'':p.unrealizedBase>=0?'positive':'negative')}</div><div class="notice blue">Individual rows below show price, cost basis, market value and P&amp;L in the security's own currency (USD stays USD; SGD stays SGD). Portfolio summary cards combine currencies in ${cur}. Use <b>Refresh prices + FX</b> in the top bar to retrieve prices for all open holdings automatically.</div><div class="panel"><div class="panelhead"><div><div class="paneltitle">Position register</div><div class="panelhint">Position amounts are native currency. Portfolio weight is calculated after conversion to ${cur}.</div></div><input class="search" id="holdingSearch" placeholder="Search ticker or name…" value="${esc(holdingSearch)}"></div><div class="tablewrap"><table><thead><tr><th>Security</th><th>Quantity</th><th>Last price</th><th>Open cost basis (local)</th><th>Market value (local)</th><th>Unrealised P&L (local)</th><th>Weight</th><th>Price actions</th></tr></thead><tbody>${rows||`<tr><td colspan="8">${emptyBox('No open positions','Your holdings will populate after you add or import BUY transactions.',`<button class="btn primary" id="holdAddEmpty">Add transaction</button>`)}</td></tr>`}</tbody></table></div><div class="panelbody"><div class="calloutsmall">The row-level return percentage is calculated against the remaining open cost basis in that security's trading currency. Portfolio-level value and return combine all currencies in ${cur}. Prices are stored by date and source.</div></div></div>`
 }
+
+function renderMarketPrices(){
+ const positions=calcPortfolio().positions;
+ const interval=Number(state.settings.marketPriceIntervalMinutes)===30?30:15;
+ const rows=positions.map(p=>{
+  const asset=state.assets.find(a=>a.symbol===p.symbol)||{symbol:p.symbol,name:p.name,currency:p.currency};
+  const q=state.quotes[p.symbol],retrieved=Number(q?.retrievedAt||0);
+  const age=retrieved?Math.max(0,Math.floor((Date.now()-retrieved)/60000)):null;
+  const change=Number(q?.changePercent);
+  return `<tr><td><div class="ticker">${esc(p.symbol)}</div><div class="company">${esc(p.name)} · ${esc(p.type)} · ${esc(p.currency)}</div></td>
+   <td>${q?.price>0?fmt(q.price,q.currency||p.currency):'<span class="pill warn">No quote</span>'}</td>
+   <td>${Number.isFinite(change)?`<span class="${change>=0?'positive':'negative'}">${change>=0?'+':''}${change.toFixed(2)}%</span>`:'—'}</td>
+   <td>${q?.marketDate?prettyDate(q.marketDate):'—'}</td>
+   <td>${retrieved?new Date(retrieved).toLocaleString('en-SG'):'Never'}</td>
+   <td>${age===null?'<span class="pill warn">Unavailable</span>':age<interval*2?'<span class="pill good">Recent</span>':`<span class="pill warn">${age} min old</span>`}</td>
+   <td><a class="btn small" href="${esc(yahooUrlFor(asset))}" target="_blank" rel="noopener noreferrer">Source ↗</a></td></tr>`;
+ }).join('');
+ const last=Number(state.lastQuoteSync||0);
+ return `${currentPageHead('Market data','Market Prices','Latest available Yahoo Finance chart prices for your open stock and ETF holdings.',`<button class="btn primary" id="marketRefresh">↻ Refresh now</button>`)}
+ <div class="notice blue">No API key required. Quotes are retrieved from Yahoo Finance chart data through the existing public CORS relay. These are latest available market prices, not guaranteed real-time exchange feeds; availability, delays and coverage depend on Yahoo Finance and the relay. Automatic refresh runs only while this page is open and the app is in the foreground.</div>
+ <div class="cards">${metric('Open holdings',String(positions.length),'Stocks and ETFs with open positions','◫')}${metric('Quotes saved',String(positions.filter(p=>Number(state.quotes[p.symbol]?.price)>0).length),'Latest available quote records','↗')}${metric('Last quote sync',last?new Date(last).toLocaleTimeString('en-SG'):'Not yet refreshed',last?new Date(last).toLocaleDateString('en-SG'):'Refresh to retrieve prices','◷')}${metric('Refresh interval',interval+' minutes','While Market Prices page is open','⟳')}</div>
+ <div class="panel"><div class="panelhead"><div><div class="paneltitle">Automatic refresh</div><div class="panelhint">Choose how often Northstar checks for updated prices.</div></div><select class="select-small" id="marketInterval"><option value="15" ${interval===15?'selected':''}>Every 15 minutes</option><option value="30" ${interval===30?'selected':''}>Every 30 minutes</option></select></div>
+ <div class="tablewrap"><table><thead><tr><th>Holding</th><th>Latest price</th><th>Daily change</th><th>Market date</th><th>Retrieved</th><th>Status</th><th>Provider</th></tr></thead><tbody>${rows||`<tr><td colspan="7">${emptyBox('No open stock or ETF holdings','Add or import BUY transactions in Holdings to see their prices here.')}</td></tr>`}</tbody></table></div>
+ <div class="panelbody"><div class="calloutsmall">Quotes update only while Northstar is open and this page is active. Android may suspend background browser activity, so a refresh can be delayed until you return. Market closures and Yahoo's quote availability can also mean the displayed price remains the last available close. The existing Holdings page and portfolio calculations use the same saved quote records.</div></div></div>`;
+}
 function renderTransactions(){
  const cur=state.settings.baseCurrency,p=calcPortfolio();
  const txs=[...state.transactions].sort((a,b)=>b.date.localeCompare(a.date));
@@ -428,7 +454,7 @@ function renderSettings(){
 }
 function render(){
  const sync=document.getElementById('lastSync');if(sync){const latest=Object.values(state.quotes||{}).reduce((m,q)=>Math.max(m,Number(q.retrievedAt||q.timestamp||0)),0);sync.textContent=latest?'Prices '+new Date(latest).toLocaleDateString('en-SG')+' · FX '+(state.lastFxSync?new Date(state.lastFxSync).toLocaleDateString('en-SG'):'not loaded'):'Prices: not refreshed · FX: '+(state.lastFxSync?'updated':'not loaded')}
- const root=document.getElementById('pageContent');root.innerHTML=({overview:renderOverview,holdings:renderHoldings,transactions:renderTransactions,dividends:renderDividends,analytics:renderAnalytics,settings:renderSettings})[page]();wirePage();document.getElementById('baseCurrencyTop').value=state.settings.baseCurrency;if(page==='overview'){const img=document.getElementById('historyChart');if(img)img.src=chartSVG()}
+ const root=document.getElementById('pageContent');root.innerHTML=({overview:renderOverview,holdings:renderHoldings,market:renderMarketPrices,transactions:renderTransactions,dividends:renderDividends,analytics:renderAnalytics,settings:renderSettings})[page]();wirePage();document.getElementById('baseCurrencyTop').value=state.settings.baseCurrency;if(page==='overview'){const img=document.getElementById('historyChart');if(img)img.src=chartSVG()}
 }
 function clearAllPortfolioData(){
  const txCount=state.transactions.length,assetCount=state.assets.length;
@@ -447,6 +473,8 @@ function clearAllPortfolioData(){
 }
 function wirePage(){
  const on=(id,fn)=>{const el=document.getElementById(id);if(el)el.addEventListener('click',fn)};
+ const marketSelect=document.getElementById('marketInterval');if(marketSelect)marketSelect.addEventListener('change',e=>{state.settings.marketPriceIntervalMinutes=Number(e.target.value)===30?30:15;save();startMarketPriceTimer();notify('Market price refresh set to every '+state.settings.marketPriceIntervalMinutes+' minutes.')});
+ on('marketRefresh',()=>refreshMarketPrices(false));
  on('clearPortfolio',clearAllPortfolioData);on('addQuick',()=>transactionModal());on('addDividend',()=>transactionModal('DIVIDEND'));on('txnAdd',()=>transactionModal());on('holdAdd',()=>transactionModal());on('holdImport',openCsvImport);on('txnImport',openCsvImport);on('importQuick',openCsvImport);on('importFromSettings',openCsvImport);on('emptyAdd',()=>transactionModal());on('holdAddEmpty',()=>transactionModal());on('txnAddEmpty',()=>transactionModal());on('viewHoldings',()=>navTo('holdings'));on('viewAllHoldings',()=>navTo('holdings'));on('viewTransactions',()=>navTo('transactions'));on('viewDividends',()=>navTo('dividends'));on('exportTx',exportTransactionsCSV);on('analyticsBackup',exportBackup);on('exportBackup',exportBackup);on('backupNow',exportBackup);on('importBackup',restoreBackup);on('restoreNow',restoreBackup);on('getCsvTemplate',downloadCsvTemplate);
  const hs=document.getElementById('holdingSearch');if(hs)hs.addEventListener('input',e=>{holdingSearch=e.target.value;const pos=e.target.selectionStart;render();const n=document.getElementById('holdingSearch');if(n){n.focus();n.setSelectionRange(pos,pos)}});
  const ts=document.getElementById('txnSearch');if(ts)ts.addEventListener('input',e=>{txnSearch=e.target.value;const pos=e.target.selectionStart;render();const n=document.getElementById('txnSearch');if(n){n.focus();n.setSelectionRange(pos,pos)}});
@@ -736,7 +764,9 @@ async function fetchYahooChartQuote(asset){
  const zone=meta.exchangeTimezoneName||meta.timezone||undefined;
  let marketDate;
  try{const parts=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(marketTimestamp));const x=Object.fromEntries(parts.map(p=>[p.type,p.value]));marketDate=`${x.year}-${x.month}-${x.day}`}catch(e){marketDate=localDayKey(new Date(marketTimestamp))}
- return {symbol:yahooSymbol,price,currency:String(meta.currency||asset.currency||state.settings.baseCurrency).toUpperCase(),marketTimestamp,marketDate,exchange:meta.fullExchangeName||meta.exchangeName||'',marketState:meta.marketState||''};
+ const previousClose=Number(meta.chartPreviousClose||meta.previousClose||0);
+ const changePercent=previousClose>0?((price-previousClose)/previousClose)*100:null;
+ return {symbol:yahooSymbol,price,currency:String(meta.currency||asset.currency||state.settings.baseCurrency).toUpperCase(),marketTimestamp,marketDate,exchange:meta.fullExchangeName||meta.exchangeName||'',marketState:meta.marketState||'',previousClose,changePercent};
 }
 function yahooDateFromTimestamp(seconds,zone){
  const ms=Number(seconds)>1e12?Number(seconds):Number(seconds)*1000;
@@ -786,6 +816,26 @@ async function syncYahooDividends(force=false){
  if(updated){state.lastDividendSync=Date.now();state.dividendEvents.sort((a,b)=>(a.ex_date||a.date||'').localeCompare(b.ex_date||b.date||''))}
  save();return {updated,events:state.dividendEvents.length,errors,skipped:assets.length-due.length,notApplicable:accumulating.length};
 }
+
+let marketPriceTimer=null,marketPriceRefreshInFlight=false;
+async function refreshMarketPrices(quiet=true){
+ if(marketPriceRefreshInFlight)return;
+ if(!calcPortfolio().positions.length){if(!quiet)notify('There are no open holdings to refresh.');render();return}
+ marketPriceRefreshInFlight=true;
+ const button=document.getElementById('marketRefresh');if(button){button.disabled=true;button.textContent='Refreshing…'}
+ try{
+  const result=await refreshQuotes(true);
+  state.lastQuoteSync=Date.now();save();
+  if(!quiet)notify(`${result.updated} quote(s) updated${result.errors.length?'; some symbols unavailable: '+result.errors.slice(0,3).join(' · '):'.'}`,result.errors.length?'error':'ok');
+  if(page==='market')render();
+ }catch(e){if(!quiet)notify('Price refresh failed: '+e.message,'error')}
+ finally{marketPriceRefreshInFlight=false;const b=document.getElementById('marketRefresh');if(b){b.disabled=false;b.textContent='↻ Refresh now'}}
+}
+function startMarketPriceTimer(){
+ if(marketPriceTimer)clearInterval(marketPriceTimer);
+ const minutes=Number(state.settings.marketPriceIntervalMinutes)===30?30:15;
+ marketPriceTimer=setInterval(()=>{if(page==='market'&&document.visibilityState==='visible')refreshMarketPrices(true)},minutes*60*1000);
+}
 async function refreshQuotes(force=false){
  const positions=calcPortfolio().positions;
  const jobs=positions.map(p=>({symbol:p.symbol,asset:state.assets.find(a=>a.symbol===p.symbol)||{symbol:p.symbol,name:p.name,currency:p.currency}}));
@@ -794,7 +844,7 @@ async function refreshQuotes(force=false){
  async function worker(){while(next<due.length){const job=due[next++];try{
    const quote=await fetchYahooChartQuote(job.asset);
    const ok=upsertPriceHistory(job.symbol,{date:quote.marketDate,price:quote.price,currency:quote.currency,source:'Yahoo Finance chart (unofficial)',provider:'yahoo-chart',manual:false,timestamp:quote.marketTimestamp});
-   if(ok){updated++;state.quotes[job.symbol].yahooSymbol=quote.symbol;job.asset.lastYahooSymbol=quote.symbol;job.asset.lastYahooExchange=quote.exchange;job.asset.lastYahooMarketState=quote.marketState}
+   if(ok){updated++;state.quotes[job.symbol].yahooSymbol=quote.symbol;state.quotes[job.symbol].changePercent=quote.changePercent;state.quotes[job.symbol].previousClose=quote.previousClose;state.quotes[job.symbol].marketState=quote.marketState;job.asset.lastYahooSymbol=quote.symbol;job.asset.lastYahooExchange=quote.exchange;job.asset.lastYahooMarketState=quote.marketState}
   }catch(e){errors.push(`${job.symbol} (${yahooSymbolFor(job.asset)}): ${e.message}`)}
   // Small spacing between calls avoids a burst against Yahoo or the public relay.
   if(next<due.length)await new Promise(resolve=>setTimeout(resolve,180));
@@ -827,6 +877,7 @@ function maybeRunDailyRefresh(){if(!state.settings.autoRefresh)return;const now=
 function resetAutoRefresh(){scheduleDailyRefresh()}
 document.getElementById('refreshBtn').addEventListener('click',()=>refreshMarket(false,true));
 render();
+startMarketPriceTimer();
 // One scheduled refresh per local calendar day; if the app was closed, run after the configured time on next open.
 probeStorage();setTimeout(()=>{maybeRunDailyRefresh();if(!marketRefreshInFlight){refreshHistoricalFX(false).then(r=>{if(r.updated){saveSnapshot();render()}}).catch(()=>{});syncYahooDividends(false).then(r=>{if(r.updated)render()}).catch(()=>{})}},1100);
 window.addEventListener('focus',()=>{if(state.settings.autoRefresh&&state.settings.lastAutoRefreshDay!==localDayKey()&&new Date().getHours()>=Number(state.settings.dailyRefreshHour??7))refreshMarket(true,false)});
