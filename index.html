@@ -145,7 +145,17 @@ async function shareBackup(){
    downloadBlob(filename,await blob.text(),'application/json');
    notify('JSON downloaded. Attach it to an email manually.');
   }
- }catch(e){if(e.name!=='AbortError')notify('Could not open sharing options. Use Download JSON backup instead.','error')}
+ }catch(e){
+  if(e.name==='AbortError')return;
+  console.warn('Northstar file sharing failed; downloading backup instead:',e);
+  try{
+   downloadBlob(filename,await blob.text(),'application/json');
+   notify('Sharing unavailable. JSON backup downloaded; attach it to an email manually.','error');
+  }catch(downloadError){
+   console.error('Northstar backup download failed:',downloadError);
+   notify('Could not share or download the backup. Try Download JSON backup.','error');
+  }
+ }
 }
 function save(){const payload=JSON.stringify(state);try{localStorage.setItem(STORE,payload);storageMode='localStorage';storageIssue='';autoBackupSnapshot(payload);return true}catch(e){try{sessionStorage.setItem(STORE,payload);storageMode='sessionStorage';storageIssue=e.message||'Local storage unavailable';return true}catch(se){storageMode='memory';storageIssue=(e.message||'Local storage unavailable')+'; '+(se.message||'Session storage unavailable');notify('Browser storage is unavailable. Export a JSON backup before closing this tab.','error');return false}}}
 function notify(msg,type='ok'){const t=document.getElementById('toast');t.textContent=msg;t.style.background=type==='error'?'#8a303c':'#14213a';t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),3100)}
