@@ -952,7 +952,10 @@ window.addEventListener('focus',()=>{if(state.settings.autoRefresh&&state.settin
       const registration = await navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" });
 
       const checkWaitingWorker = () => {
-        if (registration.waiting && navigator.serviceWorker.controller) {
+        // A waiting worker can exist before the page exposes a controller
+        // (notably on first launch or after a browser lifecycle transition).
+        // Do not hide the update prompt solely because controller is null.
+        if (registration.waiting && registration.active) {
           showUpdateAvailable(registration);
         }
       };
@@ -975,6 +978,9 @@ window.addEventListener('focus',()=>{if(state.settings.autoRefresh&&state.settin
         try {
           await registration.update();
           checkWaitingWorker();
+          // Allow the browser to finish updating registration.waiting.
+          window.setTimeout(checkWaitingWorker, 250);
+          window.setTimeout(checkWaitingWorker, 1000);
         } catch (err) {
           console.warn("Northstar update check failed:", err);
         }
