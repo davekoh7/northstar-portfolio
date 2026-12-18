@@ -31,3 +31,10 @@ or service-worker offline support.
 - `manifest.webmanifest` — install metadata
 - `sw.js` — app-shell offline cache
 - `icons/` — install icons
+
+## App updates
+
+- The service worker uses a versioned cache (`northstar-shell-v2`). Increment this cache name when publishing a release that changes the app shell.
+- When a new service worker is available, Northstar displays an in-app update prompt. Tap **Update now** to activate the new version and reload the app; tap **Later** to defer it.
+- Northstar checks for updates when opened, when it returns to the foreground, and periodically while it remains open. The browser may still delay checks when the app is closed or the device is offline.
+- Updating the app shell does not intentionally clear portfolio data stored in local storage.
