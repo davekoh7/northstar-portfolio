@@ -42,3 +42,8 @@ or service-worker offline support.
 
 ## Automatic backups
 Northstar keeps up to 7 daily JSON snapshots in the browser's local storage. A snapshot is created when the app opens and updated whenever portfolio data is saved (one snapshot per local calendar day). These snapshots are device/browser-local, not cloud backups; clearing site data or losing the device can remove them. Use Settings & Data → Share JSON backup to open Android's share sheet and choose Gmail or another email app, or Download JSON backup to save the file.
+
+
+## Funding source tracking (v7)
+
+Transactions now include a structured fund source (Cash, CPF OA, CPF SA, CPF MA, SRS, Other, or Unassigned). Open holdings display the funding-source mix derived from their remaining FIFO buy lots. The Overview shows the current market value of open holdings attributed to each source; cash balances are excluded from this breakdown. Older transaction notes are automatically classified only when they contain one unambiguous source keyword; ambiguous or missing notes remain Unassigned. CSV import/export includes `fund_source`.
