@@ -52,3 +52,9 @@ Transactions now include a structured fund source (Cash, CPFIS-OA, SRS, or Other
 ## Funding source import (v8)
 
 When importing the brokerage transaction CSV, Northstar now reads the `Payment Mode` column as the funding source. Common values are normalised to Cash, CPFIS-OA or SRS; unrecognised non-empty payment-mode values are classified as Others. An explicitly supplied `fund_source` column takes precedence. If Payment Mode is blank, Northstar falls back to clear funding-source references in the notes. The import preview displays the resolved funding source before import.
+
+## v10 funding-source import correction
+- Corrected exact `CPFIS-OA` recognition (including punctuation/spacing variants).
+- Maps both `SGD Auto-Sweep` and `USD Auto-Sweep` to `Cash`.
+- Gives a populated `Payment Mode` column precedence over a generic `fund_source` column during CSV import, and stores the original payment mode for future reclassification.
+- Existing transactions that were already imported in v9 did not retain their original Payment Mode text. To correct those records, export/keep a backup first, then re-import the original brokerage CSV (or manually change the transaction funding source in the Transactions page). Avoid importing duplicates; Northstar checks duplicate transactions during import.
