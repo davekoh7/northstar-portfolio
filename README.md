@@ -46,9 +46,9 @@ Northstar keeps up to 7 daily JSON snapshots in the browser's local storage. A s
 
 ## Funding source tracking (v7)
 
-Transactions now include a structured fund source (Cash, CPF OA, CPF SA, CPF MA, SRS, Other, or Unassigned). Open holdings display the funding-source mix derived from their remaining FIFO buy lots. The Overview shows the current market value of open holdings attributed to each source; cash balances are excluded from this breakdown. Older transaction notes are automatically classified only when they contain one unambiguous source keyword; ambiguous or missing notes remain Unassigned. CSV import/export includes `fund_source`.
+Transactions now include a structured fund source (Cash, CPFIS-OA, SRS, or Others). Open holdings display the funding-source mix derived from their remaining FIFO buy lots. The Overview shows the current market value of open holdings attributed to each source; cash balances are excluded from this breakdown. Older transaction notes are automatically classified only when they contain one unambiguous source keyword; ambiguous or missing notes are grouped under Others. CSV import/export includes `fund_source`.
 
 
 ## Funding source import (v8)
 
-When importing the brokerage transaction CSV, Northstar now reads the `Payment Mode` column as the funding source. Common values are normalised to Cash, CPF OA, CPF SA, CPF MA or SRS; unrecognised non-empty payment-mode values are classified as Other. An explicitly supplied `fund_source` column takes precedence. If Payment Mode is blank, Northstar falls back to clear funding-source references in the notes. The import preview displays the resolved funding source before import.
+When importing the brokerage transaction CSV, Northstar now reads the `Payment Mode` column as the funding source. Common values are normalised to Cash, CPFIS-OA or SRS; unrecognised non-empty payment-mode values are classified as Others. An explicitly supplied `fund_source` column takes precedence. If Payment Mode is blank, Northstar falls back to clear funding-source references in the notes. The import preview displays the resolved funding source before import.
